@@ -47,7 +47,7 @@ def test_legacy_histogram_metrics() -> None:
 def test_autocorrelation() -> None:
     """Check all nonnegative lags for centered values minus one, zero and one."""
     result = calculate_autocorrelation(pd.Series([800.0, 900.0, 1000.0]))
-    np.testing.assert_allclose(result, [1.0, 0.0, -0.5])
+    np.testing.assert_allclose(result, [1.0, 0.0, -0.5], atol=1e-12)
 
 
 def test_timestamps() -> None:

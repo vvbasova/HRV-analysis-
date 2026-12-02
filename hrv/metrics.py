@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
+from scipy.signal import correlate
 
 from hrv.config import (
     FIXED_MODE_INTERVAL_MS,
@@ -63,7 +64,7 @@ def calculate_histogram_metrics(counts: FloatArray, interval_count: int) -> Hist
 
 
 def calculate_autocorrelation(intervals: pd.Series[float]) -> FloatArray:
-    """Compute the normalized autocorrelation at nonnegative lags.
+    """Compute the normalized autocorrelation at nonnegative lags using FFT.
 
     Args:
         intervals: Filtered RR intervals.
@@ -72,15 +73,13 @@ def calculate_autocorrelation(intervals: pd.Series[float]) -> FloatArray:
         Autocorrelation values starting at lag zero.
     """
     centered_intervals = intervals - intervals.mean()
-    autocorrelation = np.correlate(centered_intervals, centered_intervals, mode="full")[
+    autocorrelation = correlate(centered_intervals, centered_intervals, mode="full", method="fft")[
         centered_intervals.size - 1 :
     ] / np.sum(centered_intervals**2)
     return np.asarray(autocorrelation, dtype=np.float64)
 
 
-def calculate_timestamps(
-    intervals: pd.Series[float],
-) -> list[float]:
+def calculate_timestamps(intervals: pd.Series[float]) -> list[float]:
     """Calculate the start time of each RR interval in seconds.
 
     Args:
@@ -91,13 +90,8 @@ def calculate_timestamps(
     """
     values = intervals.to_numpy(dtype=np.float64)
     timestamps = np.zeros(values.size, dtype=np.float64)
-
     np.cumsum(values[:-1], out=timestamps[1:])
-
-    return cast(
-        list[float],
-        (timestamps / MILLISECONDS_PER_SECOND).tolist(),
-    )
+    return cast(list[float], (timestamps / MILLISECONDS_PER_SECOND).tolist())
 
 
 def interpolate_intervals(
