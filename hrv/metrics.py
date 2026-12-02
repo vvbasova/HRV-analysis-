@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import math
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -36,17 +36,12 @@ def calculate_time_metrics(intervals: pd.Series[float]) -> TimeMetrics:
     Returns:
         Time-domain metrics, without rounding.
     """
-    mean_interval = intervals.mean()
-    sdnn = 0.0
-    for interval in intervals:
-        sdnn += math.pow(interval - mean_interval, 2)
-    sdnn = math.sqrt(sdnn / (intervals.size - 1))
+    values = intervals.to_numpy(dtype=np.float64)
+    mean_interval = float(np.mean(values))
+    sdnn = float(np.std(values, ddof=1))
     cv = sdnn / mean_interval * 100
-    rmssd = 0.0
-    for index in range(intervals.size - 1):
-        rmssd += math.pow(intervals.iloc[index] - intervals.iloc[index + 1], 2)
-    rmssd = math.sqrt(rmssd / (intervals.size - 1))
-    return TimeMetrics(float(mean_interval), sdnn, cv, rmssd)
+    rmssd = float(np.sqrt(np.mean(np.diff(values) ** 2)))
+    return TimeMetrics(mean_interval, sdnn, cv, rmssd)
 
 
 def calculate_histogram_metrics(counts: FloatArray, interval_count: int) -> HistogramMetrics:
@@ -83,7 +78,9 @@ def calculate_autocorrelation(intervals: pd.Series[float]) -> FloatArray:
     return np.asarray(autocorrelation, dtype=np.float64)
 
 
-def calculate_timestamps(intervals: pd.Series[float]) -> list[float]:
+def calculate_timestamps(
+    intervals: pd.Series[float],
+) -> list[float]:
     """Calculate the start time of each RR interval in seconds.
 
     Args:
@@ -92,12 +89,15 @@ def calculate_timestamps(intervals: pd.Series[float]) -> list[float]:
     Returns:
         Elapsed times starting at zero.
     """
-    timestamps: list[float] = []
-    current_timestamp_ms = 0.0
-    for interval in intervals:
-        timestamps.append(current_timestamp_ms / MILLISECONDS_PER_SECOND)
-        current_timestamp_ms += interval
-    return timestamps
+    values = intervals.to_numpy(dtype=np.float64)
+    timestamps = np.zeros(values.size, dtype=np.float64)
+
+    np.cumsum(values[:-1], out=timestamps[1:])
+
+    return cast(
+        list[float],
+        (timestamps / MILLISECONDS_PER_SECOND).tolist(),
+    )
 
 
 def interpolate_intervals(
@@ -139,7 +139,7 @@ def calculate_band_power(
     *,
     include_upper: bool = False,
 ) -> float:
-    """Sum spectral power in one frequency band in the original order.
+    """Sum spectral power in one frequency band using a boolean mask.
 
     Args:
         frequencies: Frequency for each spectral coefficient.
@@ -151,11 +151,13 @@ def calculate_band_power(
     Returns:
         Summed power within the selected band.
     """
-    band_power = np.float64(0.0)
-    for frequency, coefficient_power in zip(frequencies, power, strict=True):
-        if lower <= frequency < upper or (include_upper and frequency == upper):
-            band_power += coefficient_power
-    return band_power
+    if frequencies.shape != power.shape:
+        msg = "Frequencies and power must have matching shapes."
+        raise ValueError(msg)
+
+    upper_mask = frequencies <= upper if include_upper else frequencies < upper
+    mask = (frequencies >= lower) & upper_mask
+    return np.float64(np.sum(power[mask]))
 
 
 def calculate_band_powers(
@@ -187,7 +189,7 @@ def classify_state(sdnn: float, stress_index: float) -> str:
         stress_index: Legacy stress index.
 
     Returns:
-        Original Russian state description.
+        Description.
     """
     if sdnn < SDNN_LOW_THRESHOLD_MS:
         state = "сниженная вариабельность"
