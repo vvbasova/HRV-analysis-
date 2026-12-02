@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from hrv.metrics import safe_ratio
 from hrv.models import BandPowers, HistogramMetrics, SubjectResult, TimeMetrics
 
 
@@ -41,13 +42,18 @@ def print_band_powers(powers: BandPowers) -> None:
         powers: Calculated frequency band powers.
     """
     print(np.round(powers.total, 2))
-    print("Высокочастотный диапазон: ", np.round(powers.hf / powers.total, 2))
-    print("Низкочастотный диапазон: ", np.round(powers.lf / powers.total, 2))
-    print("Очень низкочастотный диапазон: ", np.round(powers.vlf / powers.total, 2))
-    print("Ультра низкочастотный компонент: ", np.round(powers.ulf / powers.total, 2))
-    print("Индекс централизации: ", np.round((powers.vlf + powers.lf) / powers.hf, 2))
-    print("Индекс вагосимпатического взаимодействия: ", np.round(powers.lf / powers.hf, 2))
-    print("Индекс активации подкорковых нервных центров: ", np.round(powers.lf / powers.vlf, 2))
+    print("Высокочастотный диапазон: ", np.round(safe_ratio(powers.hf, powers.total), 2))
+    print("Низкочастотный диапазон: ", np.round(safe_ratio(powers.lf, powers.total), 2))
+    print("Очень низкочастотный диапазон: ", np.round(safe_ratio(powers.vlf, powers.total), 2))
+    print("Ультра низкочастотный компонент: ", np.round(safe_ratio(powers.ulf, powers.total), 2))
+    print("Индекс централизации: ", np.round(safe_ratio(powers.vlf + powers.lf, powers.hf), 2))
+    print(
+        "Индекс вагосимпатического взаимодействия: ", np.round(safe_ratio(powers.lf, powers.hf), 2)
+    )
+    print(
+        "Индекс активации подкорковых нервных центров: ",
+        np.round(safe_ratio(powers.lf, powers.vlf), 2),
+    )
 
 
 def save_summary(results: list[SubjectResult], output_path: Path) -> None:

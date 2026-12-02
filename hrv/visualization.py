@@ -47,7 +47,11 @@ def save_autocorrelation(autocorrelation: FloatArray, output_path: Path) -> None
         output_path: Destination PNG file.
     """
     figure, axes = plt.subplots(figsize=ACF_FIGURE_SIZE)
-    axes.stem(range(ACF_LAG_COUNT), autocorrelation[:ACF_LAG_COUNT])
+    displayed = autocorrelation[:ACF_LAG_COUNT]
+    if np.isfinite(displayed).any():
+        axes.stem(range(displayed.size), displayed)
+    else:
+        axes.set_title("Автокорреляция не определена")
     figure.savefig(output_path)
     plt.close(figure)
 
@@ -62,10 +66,8 @@ def save_poincare(intervals: pd.Series[float], output_path: Path) -> None:
     figure, axes = plt.subplots(figsize=DEFAULT_FIGURE_SIZE)
     axes.set_xlim(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
     axes.set_ylim(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
-    axes.scatter(
-        intervals.iloc[: POINCARE_INTERVAL_COUNT - 1],
-        intervals.iloc[1:POINCARE_INTERVAL_COUNT],
-    )
+    displayed = intervals.iloc[:POINCARE_INTERVAL_COUNT]
+    axes.scatter(displayed.iloc[:-1], displayed.iloc[1:])
     diagonal = range(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
     axes.plot(diagonal, diagonal)
     ellipse = Ellipse(

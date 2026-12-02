@@ -9,7 +9,13 @@ import nolds
 import numpy as np
 import pandas as pd
 
-from hrv.config import HISTOGRAM_BIN_WIDTH_MS, HISTOGRAM_START_MS, HISTOGRAM_STOP_MS
+from hrv.config import (
+    HISTOGRAM_BIN_WIDTH_MS,
+    HISTOGRAM_START_MS,
+    HISTOGRAM_STOP_MS,
+    MIN_ANALYSIS_INTERVALS,
+    MIN_NONLINEAR_INTERVALS,
+)
 from hrv.metrics import (
     calculate_autocorrelation,
     calculate_band_powers,
@@ -19,9 +25,10 @@ from hrv.metrics import (
     calculate_timestamps,
     classify_state,
     interpolate_intervals,
+    safe_ratio,
 )
 from hrv.models import SubjectResult
-from hrv.preprocessing import remove_artifacts, remove_outliers
+from hrv.preprocessing import load_intervals, remove_artifacts, remove_outliers
 from hrv.reporting import (
     print_band_powers,
     print_histogram_metrics,
@@ -52,7 +59,7 @@ def preprocess_intervals(raw_intervals: pd.Series[float]) -> pd.Series[float]:
     print("Удалено выбросов: ", raw_intervals.size - len(valid_intervals))
     filtered_intervals = remove_artifacts(valid_intervals)
     print("Удалено экстрасистол: ", len(valid_intervals) - len(filtered_intervals))
-    return pd.Series(filtered_intervals)
+    return pd.Series(filtered_intervals, dtype=float)
 
 
 def analyze_subject(subject: str, intervals: pd.Series[float], output_dir: Path) -> SubjectResult:
@@ -100,9 +107,20 @@ def analyze_subject(subject: str, intervals: pd.Series[float], output_dir: Path)
     band_powers = calculate_band_powers(frequencies, fft_values)
     print_band_powers(band_powers)
 
-    hurst_index = float(nolds.hurst_rs(intervals))
+    hurst_index = float("nan")
+    dfa_exponent = float("nan")
+    if intervals.size >= MIN_NONLINEAR_INTERVALS and intervals.min() != intervals.max():
+        try:
+            hurst_index = float(nolds.hurst_rs(intervals))
+        except (ValueError, np.linalg.LinAlgError) as error:
+            print(f"Не удалось рассчитать индекс Херста: {error}")
+        try:
+            dfa_exponent = float(nolds.dfa(intervals))
+        except (ValueError, np.linalg.LinAlgError) as error:
+            print(f"Не удалось рассчитать DFA: {error}")
+    else:
+        print("Нелинейные показатели не определены: короткий или постоянный ряд")
     print("Индекс Херста: ", np.round(hurst_index, 2))
-    dfa_exponent = float(nolds.dfa(intervals))
     print("Показатель флуктуации a", np.round(dfa_exponent, 2))
     state = classify_state(time_metrics.sdnn, histogram_metrics.stress_index)
     print("Состояние: ", state)
@@ -113,7 +131,7 @@ def analyze_subject(subject: str, intervals: pd.Series[float], output_dir: Path)
         sdnn=time_metrics.sdnn,
         rmssd=time_metrics.rmssd,
         stress_index=histogram_metrics.stress_index,
-        lf_hf=band_powers.lf / band_powers.hf,
+        lf_hf=safe_ratio(band_powers.lf, band_powers.hf),
         hurst=hurst_index,
         state=state,
     )
@@ -128,15 +146,24 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     results: list[SubjectResult] = []
 
-    for file_path in sorted(input_dir.glob("subject_*.csv")):
+    input_files = sorted(input_dir.glob("subject_*.csv"))
+    if not input_files:
+        print(f"Входные файлы не найдены: {input_dir}")
+
+    for file_path in input_files:
         display_path = f"./{file_path.relative_to(project_root).as_posix()}"
         print("=====", display_path, "=====")
         try:
-            raw_intervals = pd.read_csv(file_path, header=None)[0]
+            raw_intervals = load_intervals(file_path)
         except (OSError, ValueError) as error:
             print(f"Не удалось прочитать файл {display_path}: {error}")
             continue
         intervals = preprocess_intervals(raw_intervals)
+        if intervals.size < MIN_ANALYSIS_INTERVALS:
+            print(f"Пропуск {display_path}: недостаточно интервалов после фильтрации")
+            continue
         results.append(analyze_subject(file_path.stem, intervals, output_dir))
 
+    if not results:
+        print("Нет успешно обработанных испытуемых")
     save_summary(results, output_dir / "hrv_summary.csv")

@@ -17,6 +17,7 @@ from hrv.config import (
     INTERPOLATION_STEP_SECONDS,
     LF_UPPER_BOUND,
     MILLISECONDS_PER_SECOND,
+    MIN_ANALYSIS_INTERVALS,
     SDNN_HIGH_THRESHOLD_MS,
     SDNN_LOW_THRESHOLD_MS,
     STRESS_INDEX_RELAXATION_THRESHOLD,
@@ -38,9 +39,12 @@ def calculate_time_metrics(intervals: pd.Series[float]) -> TimeMetrics:
         Time-domain metrics, without rounding.
     """
     values = intervals.to_numpy(dtype=np.float64)
+    if values.size < MIN_ANALYSIS_INTERVALS:
+        msg = "At least two intervals are required for time-domain metrics."
+        raise ValueError(msg)
     mean_interval = float(np.mean(values))
     sdnn = float(np.std(values, ddof=1))
-    cv = sdnn / mean_interval * 100
+    cv = safe_ratio(sdnn, mean_interval) * 100
     rmssd = float(np.sqrt(np.mean(np.diff(values) ** 2)))
     return TimeMetrics(mean_interval, sdnn, cv, rmssd)
 
@@ -55,6 +59,8 @@ def calculate_histogram_metrics(counts: FloatArray, interval_count: int) -> Hist
     Returns:
         Histogram-based metrics, including the fixed legacy mode.
     """
+    if interval_count <= 0 or not np.any(counts):
+        return HistogramMetrics(float("nan"), float("nan"), 0, float("nan"))
     mode_amplitude = max(counts) / interval_count * 100
     variation_range = int(np.count_nonzero(counts)) * HISTOGRAM_BIN_WIDTH_MS
     stress_index = (
@@ -73,9 +79,17 @@ def calculate_autocorrelation(intervals: pd.Series[float]) -> FloatArray:
         Autocorrelation values starting at lag zero.
     """
     centered_intervals = intervals - intervals.mean()
-    autocorrelation = correlate(centered_intervals, centered_intervals, mode="full", method="fft")[
-        centered_intervals.size - 1 :
-    ] / np.sum(centered_intervals**2)
+    if intervals.empty:
+        return np.empty(0, dtype=np.float64)
+    denominator = float(np.sum(centered_intervals**2))
+    if denominator == 0:
+        return np.full(intervals.size, np.nan, dtype=np.float64)
+    autocorrelation = (
+        correlate(centered_intervals, centered_intervals, mode="full", method="fft")[
+            centered_intervals.size - 1 :
+        ]
+        / denominator
+    )
     return np.asarray(autocorrelation, dtype=np.float64)
 
 
@@ -175,6 +189,21 @@ def calculate_band_powers(
     )
 
 
+def safe_ratio(numerator: float, denominator: float) -> float:
+    """Return a ratio or NaN if its denominator is zero.
+
+    Args:
+        numerator: Dividend.
+        denominator: Divisor.
+
+    Returns:
+        Ratio or NaN for an undefined division.
+    """
+    if denominator == 0:
+        return float("nan")
+    return numerator / denominator
+
+
 def classify_state(sdnn: float, stress_index: float) -> str:
     """Apply the original rule-based classification.
 
@@ -191,7 +220,9 @@ def classify_state(sdnn: float, stress_index: float) -> str:
         state = "нормальная вариабельность"
     else:
         state = "повышенная вариабельность"
-    if stress_index > STRESS_INDEX_TENSION_THRESHOLD:
+    if not np.isfinite(stress_index):
+        state += ", индекс напряжения не определён"
+    elif stress_index > STRESS_INDEX_TENSION_THRESHOLD:
         state += ", напряжение"
     elif stress_index < STRESS_INDEX_RELAXATION_THRESHOLD:
         state += ", расслабление"
