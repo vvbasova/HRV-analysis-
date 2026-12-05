@@ -10,6 +10,7 @@ import nolds
 import numpy as np
 import pandas as pd
 
+from hrv.cli import parse_args
 from hrv.config import (
     MIN_ANALYSIS_INTERVALS,
     MIN_NONLINEAR_INTERVALS,
@@ -153,7 +154,11 @@ def run_analysis(input_dir: Path, output_dir: Path, project_root: Path) -> None:
         logger.error("Входные файлы не найдены: %s", input_dir)
 
     for file_path in input_files:
-        display_path = f"./{file_path.relative_to(project_root).as_posix()}"
+        display_path = (
+            f"./{file_path.relative_to(project_root).as_posix()}"
+            if file_path.is_relative_to(project_root)
+            else file_path.as_posix()
+        )
         print("=====", display_path, "=====")
         logger.info("Обработка %s", file_path.name)
         try:
@@ -179,14 +184,19 @@ def run_analysis(input_dir: Path, output_dir: Path, project_root: Path) -> None:
     logger.info("Итог: обработано %d, пропущено %d", len(results), len(input_files) - len(results))
 
 
-def main() -> None:
-    """Discover input files, configure logging and run the analysis."""
+def main(argv: list[str] | None = None) -> None:
+    """Parse options, configure logging and run the analysis.
+
+    Args:
+        argv: Explicit arguments, or None to read the command line.
+    """
     matplotlib.use("Agg")
     project_root = Path(__file__).resolve().parent.parent
-    input_dir = project_root / "data"
-    output_dir = project_root / "output"
+    args = parse_args(project_root, argv)
+    input_dir = args.input_dir.expanduser().resolve()
+    output_dir = args.output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    with analysis_logging(logger, output_dir / "hrv_analysis.log"):
+    with analysis_logging(logger, output_dir / "hrv_analysis.log", level=args.log_level):
         try:
             run_analysis(input_dir, output_dir, project_root)
         except Exception:

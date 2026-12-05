@@ -7,12 +7,15 @@ from pathlib import Path
 
 
 @contextmanager
-def analysis_logging(logger: logging.Logger, log_path: Path) -> Iterator[None]:
-    """Write diagnostics to stderr and UTF-8 log.
+def analysis_logging(
+    logger: logging.Logger, log_path: Path, level: int | str = logging.INFO
+) -> Iterator[None]:
+    """Write diagnostics to stderr and an append-only UTF-8 log.
 
     Args:
         logger: Logger used by the analysis pipeline.
         log_path: Destination log file in an existing directory.
+        level: Minimum diagnostic severity.
 
     Yields:
         Control to the analysis with temporary logging handlers installed.
@@ -24,7 +27,7 @@ def analysis_logging(logger: logging.Logger, log_path: Path) -> Iterator[None]:
     for handler in (file_handler, console_handler):
         handler.setFormatter(formatter)
         logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
+    logger.setLevel(level)
     try:
         yield
     finally:
