@@ -22,11 +22,11 @@ class TimeMetrics:
 
 @dataclass(frozen=True)
 class HistogramMetrics:
-    """Store histogram-based metrics using the legacy definitions."""
+    """Store histogram metrics with mode and range in milliseconds."""
 
     mode_amplitude: float
     mode_interval: float
-    variation_range: int
+    variation_range: float
     stress_index: float
 
 

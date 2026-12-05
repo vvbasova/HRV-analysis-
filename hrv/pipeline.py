@@ -10,13 +10,11 @@ import numpy as np
 import pandas as pd
 
 from hrv.config import (
-    HISTOGRAM_BIN_WIDTH_MS,
-    HISTOGRAM_START_MS,
-    HISTOGRAM_STOP_MS,
     MIN_ANALYSIS_INTERVALS,
     MIN_NONLINEAR_INTERVALS,
 )
 from hrv.metrics import (
+    build_histogram,
     calculate_autocorrelation,
     calculate_band_powers,
     calculate_histogram_metrics,
@@ -76,14 +74,9 @@ def analyze_subject(subject: str, intervals: pd.Series[float], output_dir: Path)
     time_metrics = calculate_time_metrics(intervals)
     print_time_metrics(time_metrics)
 
-    counts, edges = np.histogram(
-        intervals, bins=range(HISTOGRAM_START_MS, HISTOGRAM_STOP_MS, HISTOGRAM_BIN_WIDTH_MS)
-    )
-    histogram_counts = counts.astype(np.float64)
-    save_histogram(
-        histogram_counts, edges.astype(np.float64), output_dir / f"hrv_hist_{subject}.png"
-    )
-    histogram_metrics = calculate_histogram_metrics(histogram_counts, intervals.size)
+    counts, edges = build_histogram(intervals)
+    save_histogram(counts, edges, output_dir / f"hrv_hist_{subject}.png")
+    histogram_metrics = calculate_histogram_metrics(intervals, counts, edges)
     print_histogram_metrics(histogram_metrics)
 
     autocorrelation = calculate_autocorrelation(intervals)

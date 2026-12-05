@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from hrv.metrics import (
+    build_histogram,
     calculate_autocorrelation,
     calculate_histogram_metrics,
     calculate_time_metrics,
@@ -64,11 +65,13 @@ def test_empty_acf() -> None:
 
 def test_empty_histogram() -> None:
     """Do not fabricate a mode or stress index when all bins are empty."""
-    result = calculate_histogram_metrics(np.zeros(3), 5)
+    intervals = pd.Series([], dtype=float)
+    counts, edges = build_histogram(intervals)
+    result = calculate_histogram_metrics(intervals, counts, edges)
     assert np.isnan(result.mode_amplitude)
     assert np.isnan(result.mode_interval)
     assert np.isnan(result.stress_index)
-    assert result.variation_range == 0
+    assert np.isnan(result.variation_range)
     assert "не определён" in classify_state(80.0, result.stress_index)
 
 

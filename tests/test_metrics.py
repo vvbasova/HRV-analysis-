@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from hrv.metrics import (
+    build_histogram,
     calculate_autocorrelation,
     calculate_band_power,
     calculate_band_powers,
@@ -35,13 +36,15 @@ def test_constant_series_time_metrics() -> None:
     assert result.rmssd == pytest.approx(0.0)
 
 
-def test_legacy_histogram_metrics() -> None:
-    """Characterize the fixed mode and occupied-bin range before correction."""
-    result = calculate_histogram_metrics(np.array([2.0, 0.0, 3.0]), 5)
+def test_histogram_metrics() -> None:
+    """Use the modal bin center and actual extrema of a nonuniform series."""
+    intervals = pd.Series([800.0, 810.0, 820.0, 900.0, 1000.0])
+    counts, edges = build_histogram(intervals)
+    result = calculate_histogram_metrics(intervals, counts, edges)
     assert result.mode_amplitude == pytest.approx(60.0)
-    assert result.mode_interval == pytest.approx(975.0)
-    assert result.variation_range == 100
-    assert result.stress_index == pytest.approx(60_000_000 / 195_000)
+    assert result.mode_interval == pytest.approx(825.0)
+    assert result.variation_range == pytest.approx(200.0)
+    assert result.stress_index == pytest.approx(60 / (2 * 0.825 * 0.2))
 
 
 def test_autocorrelation() -> None:

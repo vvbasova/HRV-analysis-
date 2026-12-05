@@ -11,17 +11,17 @@ from scipy.interpolate import CubicSpline
 from scipy.signal import correlate
 
 from hrv.config import (
-    FIXED_MODE_INTERVAL_MS,
     HF_UPPER_BOUND,
     HISTOGRAM_BIN_WIDTH_MS,
     INTERPOLATION_STEP_SECONDS,
     LF_UPPER_BOUND,
+    MAX_INTERVAL_MS,
     MILLISECONDS_PER_SECOND,
     MIN_ANALYSIS_INTERVALS,
+    MIN_INTERVAL_MS,
     SDNN_HIGH_THRESHOLD_MS,
     SDNN_LOW_THRESHOLD_MS,
     STRESS_INDEX_RELAXATION_THRESHOLD,
-    STRESS_INDEX_SCALE,
     STRESS_INDEX_TENSION_THRESHOLD,
     ULF_UPPER_BOUND,
     VLF_UPPER_BOUND,
@@ -49,24 +49,54 @@ def calculate_time_metrics(intervals: pd.Series[float]) -> TimeMetrics:
     return TimeMetrics(mean_interval, sdnn, cv, rmssd)
 
 
-def calculate_histogram_metrics(counts: FloatArray, interval_count: int) -> HistogramMetrics:
-    """Calculate stress metrics using the original histogram formulas.
+def build_histogram(intervals: pd.Series[float]) -> tuple[FloatArray, FloatArray]:
+    """Build a 50 ms histogram covering the entire accepted RR range.
 
     Args:
-        counts: Number of observations in each histogram bin.
-        interval_count: Total number of filtered intervals.
+        intervals: Filtered RR intervals in milliseconds.
 
     Returns:
-        Histogram-based metrics, including the fixed legacy mode.
+        Bin counts and edges as floating-point arrays.
     """
-    if interval_count <= 0 or not np.any(counts):
-        return HistogramMetrics(float("nan"), float("nan"), 0, float("nan"))
-    mode_amplitude = max(counts) / interval_count * 100
-    variation_range = int(np.count_nonzero(counts)) * HISTOGRAM_BIN_WIDTH_MS
-    stress_index = (
-        mode_amplitude / (2 * FIXED_MODE_INTERVAL_MS * variation_range) * STRESS_INDEX_SCALE
+    counts, edges = np.histogram(
+        intervals,
+        bins=range(MIN_INTERVAL_MS, MAX_INTERVAL_MS + 1, HISTOGRAM_BIN_WIDTH_MS),
     )
-    return HistogramMetrics(mode_amplitude, FIXED_MODE_INTERVAL_MS, variation_range, stress_index)
+    return counts.astype(np.float64), edges.astype(np.float64)
+
+
+def calculate_histogram_metrics(
+    intervals: pd.Series[float], counts: FloatArray, edges: FloatArray
+) -> HistogramMetrics:
+    """Calculate modal-bin metrics and untransformed Baevsky stress index.
+
+    Args:
+        intervals: Filtered RR intervals in milliseconds.
+        counts: Counts from the histogram of these intervals.
+        edges: Histogram edges in milliseconds.
+
+    Returns:
+        Mode amplitude in percent, modal center and range in milliseconds,
+        and stress index calculated using seconds.
+
+    Raises:
+        ValueError: If histogram dimensions or coverage are inconsistent.
+    """
+    if edges.size != counts.size + 1 or counts.sum() != intervals.size:
+        msg = "Histogram must cover all filtered RR intervals."
+        raise ValueError(msg)
+    if intervals.empty:
+        return HistogramMetrics(float("nan"), float("nan"), float("nan"), float("nan"))
+
+    # In a tie, argmax selects the first (lowest) modal bin.
+    mode_index = int(np.argmax(counts))
+    mode_interval = float((edges[mode_index] + edges[mode_index + 1]) / 2)
+    mode_amplitude = float(counts[mode_index] / intervals.size * 100)
+    variation_range = float(intervals.max() - intervals.min())
+    mode_seconds = mode_interval / MILLISECONDS_PER_SECOND
+    range_seconds = variation_range / MILLISECONDS_PER_SECOND
+    stress_index = safe_ratio(mode_amplitude, 2 * mode_seconds * range_seconds)
+    return HistogramMetrics(mode_amplitude, mode_interval, variation_range, stress_index)
 
 
 def calculate_autocorrelation(intervals: pd.Series[float]) -> FloatArray:
@@ -209,7 +239,7 @@ def classify_state(sdnn: float, stress_index: float) -> str:
 
     Args:
         sdnn: Sample standard deviation of RR intervals.
-        stress_index: Legacy stress index.
+        stress_index: Stress index evaluated using classification thresholds.
 
     Returns:
         Description.
