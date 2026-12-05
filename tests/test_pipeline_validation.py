@@ -1,5 +1,6 @@
 """Verify batch continuation and partial results for short recordings."""
 
+import logging
 from pathlib import Path
 
 import pandas as pd
@@ -28,14 +29,22 @@ def test_invalid_subjects_do_not_stop_batch(
     assert summary["sdnn"].tolist() == [0.0]
     assert summary["lf_hf"].isna().all()
     assert summary["hurst"].isna().all()
+    log = (tmp_path / "output" / "hrv_analysis.log").read_text(encoding="utf-8")
+    assert "ERROR" in log
+    assert "WARNING" in log
+    assert "обработано 1, пропущено 3" in log
 
 
 def test_no_input_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Write a header-only report and explicitly announce missing inputs."""
     monkeypatch.setattr(pipeline, "__file__", str(tmp_path / "hrv" / "pipeline.py"))
     pipeline.main()
     summary = pd.read_csv(tmp_path / "output" / "hrv_summary.csv")
     assert summary.empty
-    assert "Входные файлы не найдены" in capsys.readouterr().out
+    assert "Входные файлы не найдены" in caplog.text
+    assert any(record.levelno == logging.CRITICAL for record in caplog.records)
+    assert "Нет успешно обработанных испытуемых" in (
+        tmp_path / "output" / "hrv_analysis.log"
+    ).read_text(encoding="utf-8")

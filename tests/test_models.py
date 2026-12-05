@@ -2,12 +2,7 @@
 
 import pytest
 
-from hrv.models import BandPowers, SubjectResult
-
-
-def test_total_band_power() -> None:
-    """Sum all four band powers."""
-    assert BandPowers(hf=1.0, lf=2.0, vlf=3.0, ulf=4.0).total == pytest.approx(10.0)
+from hrv.models import SubjectResult
 
 
 def test_summary_record_rounding() -> None:
