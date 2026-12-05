@@ -18,6 +18,7 @@ from hrv.config import (
     MILLISECONDS_PER_SECOND,
     MIN_ANALYSIS_INTERVALS,
     MIN_INTERVAL_MS,
+    MIN_POINCARE_PAIRS,
     SDNN_HIGH_THRESHOLD_MS,
     SDNN_LOW_THRESHOLD_MS,
     SPECTRAL_SAMPLING_RATE_HZ,
@@ -26,7 +27,7 @@ from hrv.config import (
     ULF_UPPER_BOUND,
     VLF_UPPER_BOUND,
 )
-from hrv.models import BandPowers, FloatArray, HistogramMetrics, TimeMetrics
+from hrv.models import BandPowers, FloatArray, HistogramMetrics, PoincareMetrics, TimeMetrics
 
 
 def calculate_time_metrics(intervals: pd.Series[float]) -> TimeMetrics:
@@ -47,6 +48,30 @@ def calculate_time_metrics(intervals: pd.Series[float]) -> TimeMetrics:
     cv = safe_ratio(sdnn, mean_interval) * 100
     rmssd = float(np.sqrt(np.mean(np.diff(values) ** 2)))
     return TimeMetrics(mean_interval, sdnn, cv, rmssd)
+
+
+def calculate_poincare_metrics(x: FloatArray, y: FloatArray) -> PoincareMetrics:
+    """Calculate the centroid and sample deviations of adjacent RR pairs.
+
+    Args:
+        x: First RR interval of each pair, in milliseconds.
+        y: Second RR interval of each pair, in milliseconds.
+
+    Returns:
+        Centroid and standard deviations perpendicular and parallel to y=x.
+
+    Raises:
+        ValueError: If the arrays are incompatible or fewer than two pairs exist.
+    """
+    if x.ndim != 1 or x.shape != y.shape or x.size < MIN_POINCARE_PAIRS:
+        msg = "At least two matching one-dimensional RR pairs are required."
+        raise ValueError(msg)
+    return PoincareMetrics(
+        center_x=float(np.mean(x)),
+        center_y=float(np.mean(y)),
+        sd1=float(np.std((y - x) / np.sqrt(2), ddof=1)),
+        sd2=float(np.std((x + y) / np.sqrt(2), ddof=1)),
+    )
 
 
 def build_histogram(intervals: pd.Series[float]) -> tuple[FloatArray, FloatArray]:
@@ -254,7 +279,7 @@ def classify_state(sdnn: float, stress_index: float) -> str:
         stress_index: Stress index evaluated using classification thresholds.
 
     Returns:
-        Descriotion.
+        Description.
     """
     if sdnn < SDNN_LOW_THRESHOLD_MS:
         state = "сниженная вариабельность"

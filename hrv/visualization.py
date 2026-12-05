@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,15 +14,11 @@ from hrv.config import (
     ACF_FIGURE_SIZE,
     ACF_LAG_COUNT,
     DEFAULT_FIGURE_SIZE,
-    POINCARE_AXIS_MAX_MS,
-    POINCARE_AXIS_MIN_MS,
+    MIN_POINCARE_PAIRS,
     POINCARE_ELLIPSE_ANGLE,
-    POINCARE_ELLIPSE_CENTER,
-    POINCARE_ELLIPSE_HEIGHT,
     POINCARE_ELLIPSE_LINE_WIDTH,
-    POINCARE_ELLIPSE_WIDTH,
-    POINCARE_INTERVAL_COUNT,
 )
+from hrv.metrics import calculate_poincare_metrics
 from hrv.models import FloatArray
 
 
@@ -57,30 +54,39 @@ def save_autocorrelation(autocorrelation: FloatArray, output_path: Path) -> None
 
 
 def save_poincare(intervals: pd.Series[float], output_path: Path) -> None:
-    """Save the adjacent-interval scatter plot with its legacy ellipse.
+    """Save all adjacent RR pairs with a one-SD directional ellipse.
 
     Args:
-        intervals: Filtered RR intervals.
+        intervals: Filtered RR intervals in milliseconds.
         output_path: Destination PNG file.
     """
+    values = cast(FloatArray, intervals.to_numpy(dtype=np.float64))
+    x, y = values[:-1], values[1:]
     figure, axes = plt.subplots(figsize=DEFAULT_FIGURE_SIZE)
-    axes.set_xlim(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
-    axes.set_ylim(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
-    displayed = intervals.iloc[:POINCARE_INTERVAL_COUNT]
-    axes.scatter(displayed.iloc[:-1], displayed.iloc[1:])
-    diagonal = range(POINCARE_AXIS_MIN_MS, POINCARE_AXIS_MAX_MS)
-    axes.plot(diagonal, diagonal)
-    ellipse = Ellipse(
-        xy=POINCARE_ELLIPSE_CENTER,
-        width=POINCARE_ELLIPSE_WIDTH,
-        height=POINCARE_ELLIPSE_HEIGHT,
-        edgecolor="r",
-        fc="None",
-        ls="solid",
-        lw=POINCARE_ELLIPSE_LINE_WIDTH,
-        angle=POINCARE_ELLIPSE_ANGLE,
-    )
-    axes.add_patch(ellipse)
+    axes.scatter(x, y)
+    if x.size >= MIN_POINCARE_PAIRS:
+        metrics = calculate_poincare_metrics(x, y)
+        if metrics.sd1 > 0 or metrics.sd2 > 0:
+            ellipse = Ellipse(
+                xy=(metrics.center_x, metrics.center_y),
+                width=2 * metrics.sd2,
+                height=2 * metrics.sd1,
+                edgecolor="r",
+                fc="None",
+                lw=POINCARE_ELLIPSE_LINE_WIDTH,
+                angle=POINCARE_ELLIPSE_ANGLE,
+            )
+            axes.add_patch(ellipse)
+    axes.autoscale_view()
+    x_min, x_max = axes.get_xlim()
+    y_min, y_max = axes.get_ylim()
+    lower, upper = min(x_min, y_min), max(x_max, y_max)
+    axes.plot([lower, upper], [lower, upper])
+    axes.set_xlim(lower, upper)
+    axes.set_ylim(lower, upper)
+    axes.set_aspect("equal", adjustable="box")
+    axes.set_xlabel("RR(i), мс")
+    axes.set_ylabel("RR(i+1), мс")
     figure.savefig(output_path)
     plt.close(figure)
 

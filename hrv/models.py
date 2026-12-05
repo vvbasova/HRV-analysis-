@@ -31,6 +31,16 @@ class HistogramMetrics:
 
 
 @dataclass(frozen=True)
+class PoincareMetrics:
+    """Store the centroid and directional sample deviations in milliseconds."""
+
+    center_x: float
+    center_y: float
+    sd1: float
+    sd2: float
+
+
+@dataclass(frozen=True)
 class BandPowers:
     """Store spectral powers calculated using the legacy frequency bands."""
 
