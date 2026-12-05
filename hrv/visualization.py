@@ -120,7 +120,7 @@ def save_pulsogram(timestamps: FloatArray, intervals: FloatArray, output_path: P
 
 
 def save_spectrum(frequencies: FloatArray, power: FloatArray, output_path: Path) -> None:
-    """Save the legacy one-sided spectrum.
+    """Save the one-sided spectrum in physical units.
 
     Args:
         frequencies: Frequencies to display.
@@ -129,5 +129,7 @@ def save_spectrum(frequencies: FloatArray, power: FloatArray, output_path: Path)
     """
     figure, axes = plt.subplots(figsize=DEFAULT_FIGURE_SIZE)
     axes.plot(frequencies, power)
+    axes.set_xlabel("Частота, Гц")
+    axes.set_ylabel("Мощность на бин, мс²")
     figure.savefig(output_path)
     plt.close(figure)

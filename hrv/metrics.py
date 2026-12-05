@@ -6,9 +6,8 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
-from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
-from scipy.signal import correlate
+from scipy.signal import correlate, periodogram
 
 from hrv.config import (
     HF_UPPER_BOUND,
@@ -21,6 +20,7 @@ from hrv.config import (
     MIN_INTERVAL_MS,
     SDNN_HIGH_THRESHOLD_MS,
     SDNN_LOW_THRESHOLD_MS,
+    SPECTRAL_SAMPLING_RATE_HZ,
     STRESS_INDEX_RELAXATION_THRESHOLD,
     STRESS_INDEX_TENSION_THRESHOLD,
     ULF_UPPER_BOUND,
@@ -141,7 +141,7 @@ def calculate_timestamps(intervals: pd.Series[float]) -> list[float]:
 def interpolate_intervals(
     timestamps: list[float], intervals: pd.Series[float]
 ) -> tuple[FloatArray, FloatArray]:
-    """Resample the RR series on the original regular time grid.
+    """Resample the RR series on a regular time grid.
 
     Args:
         timestamps: Start times in seconds.
@@ -155,18 +155,27 @@ def interpolate_intervals(
     return regular_timestamps, spline(regular_timestamps)
 
 
-def calculate_spectrum(intervals: pd.Series[float]) -> tuple[FloatArray, NDArray[np.complex128]]:
-    """Compute the legacy FFT on the original sequence of RR intervals.
+def calculate_spectrum(values: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Compute one-sided FFT bin powers of the regularly sampled RR series.
 
     Args:
-        intervals: Filtered RR intervals.
+        values: Interpolated RR intervals in milliseconds at the configured rate.
 
     Returns:
-        Frequencies in cycles per sample and complex FFT coefficients.
+        Frequencies in Hz and power per frequency bin in ms².
     """
-    fft_values = np.fft.fft((intervals - intervals.mean()) / intervals.max())
-    frequencies = np.fft.fftfreq(intervals.size)
-    return frequencies, fft_values
+    if values.size < MIN_ANALYSIS_INTERVALS:
+        msg = "At least two resampled values are required for spectral analysis."
+        raise ValueError(msg)
+    frequencies, power = periodogram(
+        values,
+        fs=SPECTRAL_SAMPLING_RATE_HZ,
+        window="boxcar",
+        detrend="constant",
+        return_onesided=True,
+        scaling="spectrum",
+    )
+    return np.asarray(frequencies, dtype=np.float64), np.asarray(power, dtype=np.float64)
 
 
 def calculate_band_power(
@@ -195,27 +204,30 @@ def calculate_band_power(
 
     upper_mask = frequencies <= upper if include_upper else frequencies < upper
     mask = (frequencies >= lower) & upper_mask
-    return np.float64(np.sum(power[mask]))
+    return float(np.sum(power[mask]))
 
 
-def calculate_band_powers(
-    frequencies: FloatArray, fft_values: NDArray[np.complex128]
-) -> BandPowers:
-    """Calculate powers for the four original frequency bands.
+def calculate_band_powers(frequencies: FloatArray, power: FloatArray) -> BandPowers:
+    """Sum one-sided bin powers in disjoint HRV frequency bands.
 
     Args:
-        frequencies: FFT frequencies in cycles per sample.
-        fft_values: Complex FFT coefficients.
+        frequencies: Nonnegative frequencies in Hz.
+        power: Power per frequency bin in ms².
 
     Returns:
-        HF, LF, VLF and ULF powers using legacy boundaries.
+        HF, LF, VLF and ULF powers in ms²; DC is excluded.
     """
-    power = np.abs(np.power(fft_values, 2))
+    if frequencies.shape != power.shape:
+        msg = "Frequencies and power must have matching shapes."
+        raise ValueError(msg)
+    positive = frequencies > 0
     return BandPowers(
-        hf=calculate_band_power(frequencies, power, LF_UPPER_BOUND, HF_UPPER_BOUND),
+        hf=calculate_band_power(
+            frequencies, power, LF_UPPER_BOUND, HF_UPPER_BOUND, include_upper=True
+        ),
         lf=calculate_band_power(frequencies, power, VLF_UPPER_BOUND, LF_UPPER_BOUND),
         vlf=calculate_band_power(frequencies, power, ULF_UPPER_BOUND, VLF_UPPER_BOUND),
-        ulf=calculate_band_power(frequencies, power, 0, ULF_UPPER_BOUND, include_upper=True),
+        ulf=calculate_band_power(frequencies[positive], power[positive], 0, ULF_UPPER_BOUND),
     )
 
 
@@ -242,7 +254,7 @@ def classify_state(sdnn: float, stress_index: float) -> str:
         stress_index: Stress index evaluated using classification thresholds.
 
     Returns:
-        Description.
+        Descriotion.
     """
     if sdnn < SDNN_LOW_THRESHOLD_MS:
         state = "сниженная вариабельность"

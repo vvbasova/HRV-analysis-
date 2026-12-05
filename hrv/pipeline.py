@@ -91,13 +91,9 @@ def analyze_subject(subject: str, intervals: pd.Series[float], output_dir: Path)
         regular_timestamps, interpolated_intervals, output_dir / f"hrv_pulsogram_{subject}.png"
     )
 
-    frequencies, fft_values = calculate_spectrum(intervals)
-    half_size = len(frequencies) // 2
-    one_sided_power = 2 * np.abs(np.power(fft_values[:half_size], 2))
-    save_spectrum(
-        frequencies[:half_size], one_sided_power, output_dir / f"hrv_spectrum_{subject}.png"
-    )
-    band_powers = calculate_band_powers(frequencies, fft_values)
+    frequencies, power = calculate_spectrum(interpolated_intervals)
+    save_spectrum(frequencies, power, output_dir / f"hrv_spectrum_{subject}.png")
+    band_powers = calculate_band_powers(frequencies, power)
     print_band_powers(band_powers)
 
     hurst_index = float("nan")

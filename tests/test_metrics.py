@@ -59,19 +59,19 @@ def test_timestamps() -> None:
 
 
 def test_interpolation() -> None:
-    """Reproduce a linear function on the legacy three-second grid."""
+    """Reproduce a linear function on the regular quarter-second grid."""
     times, values = interpolate_intervals(
         [0.0, 2.0, 4.0, 6.0, 8.0], pd.Series([800.0, 820.0, 840.0, 860.0, 880.0])
     )
-    np.testing.assert_allclose(times, [0.0, 3.0, 6.0])
-    np.testing.assert_allclose(values, [800.0, 830.0, 860.0])
+    np.testing.assert_allclose(times, np.arange(0.0, 8.0, 0.25))
+    np.testing.assert_allclose(values, 800.0 + 10 * times)
 
 
-def test_legacy_spectrum() -> None:
-    """Check the FFT of an alternating centered sequence."""
-    frequencies, coefficients = calculate_spectrum(pd.Series([800.0, 1000.0, 800.0, 1000.0]))
-    np.testing.assert_allclose(frequencies, [0.0, 0.25, -0.5, -0.25])
-    np.testing.assert_allclose(coefficients, [0.0, 0.0, -0.4, 0.0], atol=1e-12)
+def test_spectrum() -> None:
+    """An alternating signal has all its variance at the Nyquist frequency."""
+    frequencies, power = calculate_spectrum(np.array([800.0, 1000.0, 800.0, 1000.0]))
+    np.testing.assert_allclose(frequencies, [0.0, 1.0, 2.0])
+    np.testing.assert_allclose(power, [0.0, 0.0, 10000.0], atol=1e-12)
 
 
 def test_band_power_boundaries() -> None:
@@ -84,16 +84,16 @@ def test_band_power_boundaries() -> None:
     ) == pytest.approx(9.0)
 
 
-def test_legacy_band_powers() -> None:
-    """Record the existing overlap at the ULF and VLF boundary."""
-    frequencies = np.array([0.0, 0.015, 0.04, 0.15, 0.4])
-    coefficients = np.array([1, 2, 3, 4, 5], dtype=np.complex128)
-    result = calculate_band_powers(frequencies, coefficients)
-    assert result.ulf == pytest.approx(5.0)
-    assert result.vlf == pytest.approx(4.0)
-    assert result.lf == pytest.approx(9.0)
-    assert result.hf == pytest.approx(16.0)
-    assert result.total == pytest.approx(34.0)
+def test_band_powers() -> None:
+    """Assign every boundary once, excluding DC and frequencies above HF."""
+    frequencies = np.array([0.0, 0.001, 0.0033, 0.04, 0.15, 0.4, 0.5])
+    power = np.array([100.0, 1.0, 2.0, 3.0, 4.0, 5.0, 100.0])
+    result = calculate_band_powers(frequencies, power)
+    assert result.ulf == pytest.approx(1.0)
+    assert result.vlf == pytest.approx(2.0)
+    assert result.lf == pytest.approx(3.0)
+    assert result.hf == pytest.approx(9.0)
+    assert result.total == pytest.approx(15.0)
 
 
 @pytest.mark.parametrize(
