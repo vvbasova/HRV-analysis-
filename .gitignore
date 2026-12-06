@@ -1,0 +1,35 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Development tools
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Test coverage
+.coverage
+htmlcov/
+
+# IDE settings
+.idea/
+.vscode/
+
+# Generated analysis results
+/output/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# macOS system files
+.DS_Store
+
+# Temporary files
+*.tmp
+*.log
