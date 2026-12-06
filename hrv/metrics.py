@@ -1,4 +1,4 @@
-"""Compute HRV metrics using the existing analysis algorithms."""
+"""Compute time-domain, spectral and other HRV metrics."""
 
 from __future__ import annotations
 

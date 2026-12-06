@@ -19,7 +19,6 @@ from hrv.preprocessing import remove_artifacts, remove_outliers
 
 SEED = 42
 SIZES = (1_000, 5_000, 10_000, 50_000, 100_000)
-MAX_ACF_SIZE = 10_000
 REPEATS = 5
 CALLS = 3
 

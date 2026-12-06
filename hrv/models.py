@@ -42,7 +42,7 @@ class PoincareMetrics:
 
 @dataclass(frozen=True)
 class BandPowers:
-    """Store spectral powers calculated using the legacy frequency bands."""
+    """Store spectral powers calculated within HRV frequency bands."""
 
     hf: float
     lf: float
